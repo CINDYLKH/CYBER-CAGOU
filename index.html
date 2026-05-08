@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CYBER CAGOU - Community</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Teko:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #020617;
+            touch-action: none;
+            font-family: 'Teko', sans-serif;
+            color: white;
+            user-select: none;
+        }
+        #gameCanvas {
+            display: block;
+            margin: 0 auto;
+            background: linear-gradient(to bottom, #020617 0%, #1e1b4b 100%);
+        }
+        .neo-btn {
+            background: linear-gradient(135deg, #ec4899 0%, #be185d 100%);
+            box-shadow: 0 4px 15px rgba(236, 72, 153, 0.4);
+            transition: all 0.2s;
+        }
+        .neo-btn:active { transform: scale(0.95); }
+        .crt::after {
+            content: " ";
+            display: block;
+            position: absolute;
+            top: 0; left: 0; bottom: 0; right: 0;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.1) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.03), rgba(0, 255, 0, 0.01), rgba(0, 0, 255, 0.03));
+            z-index: 2;
+            background-size: 100% 4px, 3px 100%;
+            pointer-events: none;
+        }
+        .leaderboard-list {
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+        }
+        .leaderboard-list::-webkit-scrollbar { display: none; }
+        
+        @keyframes speedUp {
+            0% { transform: scale(1); color: #fbbf24; }
+            50% { transform: scale(1.3); color: #f472b6; }
+            100% { transform: scale(1); color: #fbbf24; }
+        }
+        .speed-anim { animation: speedUp 0.5s ease-out; }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen crt">
+
+    <!-- Interface de jeu (HUD) -->
+    <div id="hud" class="absolute top-4 left-0 w-full z-10 pointer-events-none hidden justify-between px-6">
+        <div>
+            <h1 class="text-4xl font-bold text-pink-500 tracking-tighter m-0 leading-none">CYBER CAGOU</h1>
+            <div id="gradeBadge" class="bg-pink-600/30 border border-pink-500/50 px-2 py-1 rounded mt-1 text-sm font-bold italic uppercase tracking-widest text-pink-200">Petit Bouchon</div>
+        </div>
+        <div class="text-right">
+            <div id="scoreDisplay" class="text-6xl font-bold text-yellow-400 leading-none transition-all" style="text-shadow: 0 0 15px rgba(250, 204, 21, 0.5);">0</div>
+            <div id="comboCounter" class="text-xl text-sky-400 font-bold opacity-0 uppercase">Combo x1</div>
+        </div>
+    </div>
+
+    <!-- Menu Principal et Écrans de transition -->
+    <div id="uiOverlay" class="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/90 z-20 backdrop-blur-md p-4">
+        
+        <!-- Section Identification -->
+        <div id="loginSection" class="hidden flex flex-col items-center w-full max-w-sm">
+            <h2 class="text-5xl font-bold text-white mb-4 uppercase text-center tracking-tighter">IDENTIFIE-TOI</h2>
+            <p class="text-pink-400 mb-6 text-center italic">Pour entrer dans la légende du caillou !</p>
+            <input type="text" id="usernameInput" maxlength="15" placeholder="Ton pseudo..." class="w-full bg-slate-800 border-2 border-pink-500 rounded-xl p-4 text-2xl text-white outline-none mb-4 text-center">
+            <button id="saveUsernameBtn" class="w-full neo-btn text-white text-3xl font-bold py-4 rounded-2xl uppercase tracking-widest">VALIDER</button>
+        </div>
+
+        <!-- Menu de Jeu -->
+        <div id="mainMenu" class="p-8 rounded-3xl text-center max-w-sm w-full border-2 border-pink-500/30 bg-slate-900/80 shadow-2xl overflow-hidden hidden">
+            
+            <div id="gameOverStats" class="hidden mb-6">
+                <p class="text-gray-400 uppercase tracking-widest">Score Final</p>
+                <p id="finalScore" class="text-7xl font-bold text-yellow-400 my-2">0</p>
+                <p id="finalGrade" class="text-xl text-pink-400 font-bold uppercase mb-6"></p>
+            </div>
+            
+            <h2 class="text-5xl font-bold text-white mb-6 uppercase tracking-tighter">LEADERBOARD NC</h2>
+            
+            <!-- Liste du classement -->
+            <div class="bg-slate-950/50 rounded-xl p-4 mb-6 max-h-48 overflow-y-auto leaderboard-list text-left border border-slate-700 font-sans">
+                <div id="leaderboardContent" class="space-y-2">
+                    <p class="text-center text-gray-500 italic text-sm">Chargement des scores...</p>
+                </div>
+            </div>
+            
+            <button id="startButton" class="w-full neo-btn text-white text-3xl font-bold py-5 rounded-2xl mb-4 uppercase tracking-widest">
+                LANCER LE RUN
+            </button>
+            <p id="currentUserDisplay" class="text-pink-400 text-sm font-bold uppercase tracking-widest"></p>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, doc, setDoc, query, onSnapshot, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // CONFIGURATION FIREBASE & APP ID
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'cyber-cagou-trial';
+
+        // Éléments de l'interface
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const comboCounter = document.getElementById('comboCounter');
+        const uiOverlay = document.getElementById('uiOverlay');
+        const startButton = document.getElementById('startButton');
+        const loginSection = document.getElementById('loginSection');
+        const mainMenu = document.getElementById('mainMenu');
+        const usernameInput = document.getElementById('usernameInput');
+        const saveUsernameBtn = document.getElementById('saveUsernameBtn');
+        const leaderboardContent = document.getElementById('leaderboardContent');
+
+        let user = null;
+        let userData = { username: "", highScore: 0 };
+        let gameWidth, gameHeight, isPlaying = false, score = 0, frameCount = 0, gameSpeed = 7.5, combo = 0;
+        let wormsEaten = 0; 
+        let player, obstacles = [], collectibles = [], backgroundElements = [], particles = [];
+
+        const GRADES = [
+            { min: 0, name: "Petit Bouchon" },
+            { min: 2000, name: "Cagou de Nouméa" },
+            { min: 5000, name: "Choc du Caillou" },
+            { min: 10000, name: "Vieux de la Vieille" },
+            { min: 25000, name: "Légende du Sud" }
+        ];
+
+        // INITIALISATION AUTHENTIFICATION
+        async function initApp() {
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            } catch (error) {
+                console.error("Erreur d'authentification initiale", error);
+            }
+
+            onAuthStateChanged(auth, async (u) => {
+                if (u) {
+                    user = u;
+                    const userRef = doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'data');
+                    const snap = await getDoc(userRef);
+                    
+                    if (snap.exists()) {
+                        userData = snap.data();
+                        showMainMenu();
+                    } else {
+                        loginSection.classList.remove('hidden');
+                        mainMenu.classList.add('hidden');
+                    }
+                    loadLeaderboard();
+                }
+            });
+        }
+
+        saveUsernameBtn.onclick = async () => {
+            if (!user) return;
+            const name = usernameInput.value.trim();
+            if (name.length < 3) return;
+            userData.username = name;
+            // Sauvegarde profil privé
+            await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'data'), userData);
+            loginSection.classList.add('hidden');
+            showMainMenu();
+        };
+
+        function showMainMenu() {
+            mainMenu.classList.remove('hidden');
+            document.getElementById('currentUserDisplay').innerText = `JOUEUR : ${userData.username}`;
+        }
+
+        function loadLeaderboard() {
+            if (!user) return;
+            const q = collection(db, 'artifacts', appId, 'public', 'data', 'scores');
+            onSnapshot(q, (snapshot) => {
+                let scores = [];
+                snapshot.forEach(doc => scores.push(doc.data()));
+                scores.sort((a, b) => b.score - a.score);
+                
+                if (scores.length === 0) {
+                    leaderboardContent.innerHTML = `<p class="text-center text-gray-500 italic text-sm">Aucun score pour le moment. Sois le premier !</p>`;
+                } else {
+                    leaderboardContent.innerHTML = scores.slice(0, 10).map((s, i) => `
+                        <div class="flex justify-between items-center border-b border-white/5 pb-1 ${s.uid === user.uid ? 'text-yellow-400 font-bold' : 'text-gray-300'}">
+                            <span class="truncate pr-2">${i+1}. ${s.username}</span>
+                            <span class="shrink-0">${s.score.toLocaleString()}</span>
+                        </div>
+                    `).join('');
+                }
+            }, (err) => {
+                console.error("Erreur de chargement du leaderboard", err);
+            });
+        }
+
+        async function updateHighScore(finalScore) {
+            if (!user) return;
+            if (finalScore > userData.highScore) {
+                userData.highScore = finalScore;
+                // Mise à jour profil
+                await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'data'), userData);
+                // Mise à jour classement public
+                await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'scores', user.uid), {
+                    username: userData.username,
+                    score: finalScore,
+                    uid: user.uid
+                });
+            }
+        }
+
+        // --- MOTEUR GRAPHIQUE ---
+
+        function resize() {
+            gameWidth = Math.min(window.innerWidth, 1000);
+            gameHeight = Math.min(window.innerHeight, 650);
+            canvas.width = gameWidth;
+            canvas.height = gameHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        function drawCagou(ctx, x, y, frame) {
+            ctx.save(); ctx.translate(x, y);
+            const walk = Math.sin(frame * (0.15 + gameSpeed * 0.01)) * 4;
+            ctx.strokeStyle = "#f87171"; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(-8, 15); ctx.lineTo(-12 + walk, 30); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(8, 15); ctx.lineTo(12 - walk, 30); ctx.stroke();
+            ctx.fillStyle = "#d1d5db";
+            ctx.beginPath(); ctx.ellipse(0, 0, 22, 18, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(15, -15, 12, 0, Math.PI * 2); ctx.fill();
+            ctx.save(); ctx.translate(12, -22); ctx.rotate(-0.4);
+            for(let i=0; i<3; i++) { ctx.beginPath(); ctx.ellipse(0, -6*i, 15, 4, -0.2*i, 0, Math.PI*2); ctx.fill(); }
+            ctx.restore();
+            ctx.fillStyle = "black"; ctx.beginPath(); ctx.arc(18, -17, 2, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = "#ef4444"; ctx.beginPath(); ctx.moveTo(25, -15); ctx.lineTo(38, -12); ctx.lineTo(25, -9); ctx.fill();
+            ctx.restore();
+        }
+
+        function drawDog(ctx, x, y, frame) {
+            ctx.save(); ctx.translate(x, y);
+            ctx.fillStyle = "#451a03"; const walk = Math.sin(frame * 0.2) * 5;
+            ctx.beginPath(); ctx.ellipse(0, 5, 25, 15, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(-20, -5, 12, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.ellipse(-28, 0, 10, 6, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.moveTo(-25, -12); ctx.lineTo(-20, -25); ctx.lineTo(-15, -12); ctx.fill();
+            ctx.shadowBlur = 10; ctx.shadowColor = "red"; ctx.fillStyle = "red";
+            ctx.beginPath(); ctx.arc(-24, -7, 2.5, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+        }
+
+        function drawWorm(ctx, x, y, frame) {
+            ctx.save(); ctx.translate(x, y);
+            const wiggle = Math.sin(frame * 0.2) * 5;
+            ctx.strokeStyle = "#f472b6"; ctx.lineWidth = 6; ctx.lineCap = "round";
+            ctx.beginPath(); ctx.moveTo(-15, wiggle);
+            ctx.bezierCurveTo(-5, -10 - wiggle, 5, 10 + wiggle, 15, -wiggle); ctx.stroke();
+            ctx.restore();
+        }
+
+        class Player {
+            constructor() { this.x = 100; this.y = gameHeight - 120; this.vy = 0; this.jumpCount = 0; }
+            update() {
+                this.vy += 0.85; this.y += this.vy;
+                if (this.y > gameHeight - 120) { this.y = gameHeight - 120; this.vy = 0; this.jumpCount = 0; }
+            }
+            jump() {
+                if (this.jumpCount < 2) { this.vy = -17; this.jumpCount++; createParticles(this.x, this.y + 20, "#ec4899", 8); }
+            }
+            draw() { drawCagou(ctx, this.x, this.y, frameCount); }
+        }
+
+        function createParticles(x, y, color, n) {
+            for(let i=0; i<n; i++) {
+                particles.push({ x, y, color, vx: (Math.random()-0.5)*10, vy: (Math.random()-0.5)*10, life: 1 });
+            }
+        }
+
+        function drawBackground() {
+            let sky = ctx.createLinearGradient(0, 0, 0, gameHeight);
+            sky.addColorStop(0, "#020617"); sky.addColorStop(1, "#1e1b4b");
+            ctx.fillStyle = sky; ctx.fillRect(0, 0, gameWidth, gameHeight);
+            ctx.fillStyle = "rgba(153, 27, 27, 0.1)"; ctx.beginPath();
+            ctx.moveTo(0, gameHeight - 100); ctx.lineTo(200, gameHeight - 300); ctx.lineTo(450, gameHeight - 150);
+            ctx.lineTo(700, gameHeight - 350); ctx.lineTo(1000, gameHeight - 100); ctx.fill();
+            ctx.fillStyle = "#1e1b4b"; ctx.fillRect(0, gameHeight - 70, gameWidth, 70);
+            ctx.strokeStyle = "#ec4899"; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(0, gameHeight - 70); ctx.lineTo(gameWidth, gameHeight - 70); ctx.stroke();
+        }
+
+        function animate() {
+            if (!isPlaying) return;
+            ctx.clearRect(0, 0, gameWidth, gameHeight);
+            drawBackground();
+            
+            if (frameCount % 60 === 0) backgroundElements.push({ x: gameWidth, y: gameHeight - 80, icon: Math.random() > 0.5 ? "🌲" : "🌴", s: 50 });
+            backgroundElements.forEach((el, i) => {
+                el.x -= gameSpeed * 0.5; ctx.globalAlpha = 0.2; ctx.font = `${el.s}px Arial`;
+                ctx.fillText(el.icon, el.x, el.y); if(el.x < -100) backgroundElements.splice(i, 1);
+            });
+            ctx.globalAlpha = 1;
+
+            player.update(); player.draw();
+            gameSpeed += 0.0005; // Accélération lente continue
+
+            const spawnRate = Math.max(40, 100 - Math.floor(gameSpeed * 5));
+            if (frameCount % spawnRate === 0) obstacles.push({ x: gameWidth, y: gameHeight - 105 });
+            if (frameCount % 120 === 0) collectibles.push({ x: gameWidth, y: gameHeight - 200 - Math.random() * 150 });
+
+            obstacles.forEach((o, i) => {
+                o.x -= gameSpeed; drawDog(ctx, o.x, o.y, frameCount);
+                if (Math.abs(player.x - o.x) < 45 && Math.abs(player.y - o.y) < 40) gameOver();
+                if (o.x < -100) obstacles.splice(i, 1);
+            });
+
+            collectibles.forEach((c, i) => {
+                c.x -= gameSpeed; drawWorm(ctx, c.x, c.y, frameCount);
+                if (Math.abs(player.x - c.x) < 40 && Math.abs(player.y - c.y) < 40) {
+                    combo++; wormsEaten++;
+                    score += 100 * combo; 
+                    scoreDisplay.innerText = score.toLocaleString();
+                    createParticles(c.x, c.y, "#f472b6", 15); 
+                    collectibles.splice(i, 1);
+                    
+                    // ACCÉLÉRATION SPÉCIALE TOUS LES 10 VERS
+                    if (wormsEaten % 10 === 0) {
+                        gameSpeed += 1.5; 
+                        scoreDisplay.classList.remove('speed-anim');
+                        void scoreDisplay.offsetWidth; 
+                        scoreDisplay.classList.add('speed-anim');
+                    }
+
+                    if(combo > 1) { 
+                        comboCounter.innerText = `Combo x${combo}`; 
+                        comboCounter.classList.remove('opacity-0'); 
+                    }
+                }
+                if (c.x < -100) collectibles.splice(i, 1);
+            });
+
+            if (player.y >= gameHeight - 120) { combo = 0; comboCounter.classList.add('opacity-0'); }
+            
+            particles.forEach((p, i) => {
+                p.x += p.vx; p.y += p.vy; p.life -= 0.02;
+                ctx.globalAlpha = p.life; ctx.fillStyle = p.color;
+                ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI*2); ctx.fill();
+                if(p.life <= 0) particles.splice(i, 1);
+            });
+            ctx.globalAlpha = 1;
+            
+            const currentGrade = [...GRADES].reverse().find(g => score >= g.min);
+            document.getElementById('gradeBadge').innerText = currentGrade.name;
+            
+            frameCount++; requestAnimationFrame(animate);
+        }
+
+        function gameOver() {
+            isPlaying = false;
+            uiOverlay.classList.remove('hidden');
+            document.getElementById('gameOverStats').classList.remove('hidden');
+            document.getElementById('finalScore').innerText = score.toLocaleString();
+            const currentGrade = [...GRADES].reverse().find(g => score >= g.min);
+            document.getElementById('finalGrade').innerText = `Rang : ${currentGrade.name}`;
+            updateHighScore(score);
+        }
+
+        function initGame() {
+            player = new Player();
+            obstacles = []; collectibles = []; particles = []; backgroundElements = [];
+            score = 0; frameCount = 0; gameSpeed = 7.5; combo = 0; wormsEaten = 0;
+            scoreDisplay.innerText = "0";
+            scoreDisplay.classList.remove('speed-anim');
+            uiOverlay.classList.add('hidden');
+            document.getElementById('hud').classList.remove('hidden');
+            document.getElementById('hud').classList.add('flex');
+            isPlaying = true;
+            animate();
+        }
+
+        // Contrôles tactiles et souris
+        window.addEventListener('touchstart', (e) => { if (isPlaying) player.jump(); });
+        window.addEventListener('mousedown', (e) => { if (isPlaying) player.jump(); });
+        startButton.addEventListener('click', initGame);
+
+        initApp();
+    </script>
+</body>
+</html>
